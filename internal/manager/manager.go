@@ -149,12 +149,36 @@ func (m *Manager) serveConn(conn net.Conn, chainID string, signer types.PrivVali
 			logger.Error("kms: set read deadline", "err", err)
 			return
 		}
-		var req privvalproto.Message
-		if _, err := reader.ReadMsg(&req); err != nil {
+		var frame rawFrame
+		if _, err := reader.ReadMsg(&frame); err != nil {
 			logger.Info("kms: read failed; dropping connection", "err", err)
 			return
 		}
 
+		raw, isRaw, err := parseSignRawBytesRequest(frame.bytes)
+		if err != nil {
+			logger.Info("kms: undecodable request; dropping connection", "err", err)
+			return
+		}
+		if isRaw {
+			out, err := handleSignRawBytes(signer, raw, chainID)
+			kv := []any{"unique_id", raw.uniqueID, "bytes", len(raw.rawBytes)}
+			if err != nil {
+				logger.Error("kms: raw bytes request rejected", append(kv, "err", err)...)
+			} else {
+				logger.Info("kms: signed raw bytes", kv...)
+			}
+			if !m.writeFrame(conn, writer, out, logger) {
+				return
+			}
+			continue
+		}
+
+		var req privvalproto.Message
+		if err := req.Unmarshal(frame.bytes); err != nil {
+			logger.Info("kms: undecodable request; dropping connection", "err", err)
+			return
+		}
 		resp, err := privval.DefaultValidationRequestHandler(signer, req, chainID)
 		kind, kv, ping := describeRequest(req)
 		switch {
@@ -169,15 +193,29 @@ func (m *Manager) serveConn(conn net.Conn, chainID string, signer types.PrivVali
 			logger.Info("kms: signed "+kind, kv...)
 		}
 
-		if err := conn.SetWriteDeadline(time.Now().Add(defaultWriteTimeout)); err != nil {
-			logger.Error("kms: set write deadline", "err", err)
+		out, err := resp.Marshal()
+		if err != nil {
+			logger.Error("kms: encode response", "err", err)
 			return
 		}
-		if _, err := writer.WriteMsg(&resp); err != nil {
-			logger.Error("kms: write failed; dropping connection", "err", err)
+		if !m.writeFrame(conn, writer, out, logger) {
 			return
 		}
 	}
+}
+
+// writeFrame writes one length-delimited response; false means the
+// connection is broken and must be dropped.
+func (m *Manager) writeFrame(conn net.Conn, writer protoio.Writer, frame []byte, logger log.Logger) bool {
+	if err := conn.SetWriteDeadline(time.Now().Add(defaultWriteTimeout)); err != nil {
+		logger.Error("kms: set write deadline", "err", err)
+		return false
+	}
+	if _, err := writer.WriteMsg(&rawFrame{bytes: frame}); err != nil {
+		logger.Error("kms: write failed; dropping connection", "err", err)
+		return false
+	}
+	return true
 }
 
 // describeRequest returns a short kind, structured log keyvals, and whether the
