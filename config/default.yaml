@@ -8,6 +8,18 @@
 chains:
   - id: my-chain-1
     # state_file defaults to <home>/state/<id>.json if omitted
+    #
+    # raw_bytes: opt in to SignRawBytes requests. Celestia validators need this
+    # to propose: they sign compact blocks with it. Disabled when omitted. kms
+    # signs only the unique_id values listed in unique_ids (each at most 64
+    # bytes) and refuses the rest. celestia-app v12 and later send
+    # compactBlockDigest. Earlier versions send compactBlock, whose size grows
+    # with the block: for those, add compactBlock and set max_bytes: -1.
+    # max_bytes caps the payload size; it defaults to 4096 and -1 means no limit.
+    # raw_bytes:
+    #   enabled: true
+    #   unique_ids: [compactBlockDigest]
+    #   max_bytes: 4096
 
 validators:
   - chain_id: my-chain-1

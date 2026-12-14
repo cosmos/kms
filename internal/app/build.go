@@ -92,6 +92,10 @@ func Build(c *config.Config, allowFresh []string, logger log.Logger) (mgr *manag
 
 	// One ValidatorConn per validator entry; validators of a chain share its signer.
 	var conns []manager.ValidatorConn
+	rawBytes := make(map[string]config.RawBytes, len(c.Chains))
+	for _, ch := range c.Chains {
+		rawBytes[ch.ID] = ch.RawBytes
+	}
 	for _, v := range c.Validators {
 		cs, ok := signers[v.ChainID]
 		if !ok {
@@ -107,6 +111,7 @@ func Build(c *config.Config, allowFresh []string, logger log.Logger) (mgr *manag
 		}
 		vc := manager.ValidatorConn{
 			ChainID:     v.ChainID,
+			RawBytes:    rawBytes[v.ChainID],
 			Addr:        v.Addr,
 			IdentityKey: idKey,
 			Signer:      cs,
