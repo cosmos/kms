@@ -28,7 +28,8 @@ relaying and attestation.
 | Dial-out + automatic exponential-backoff reconnect | **Supported** |
 | `awskms` key backend (AWS KMS, Ed25519) | **Supported** |
 | libp2p transport (Noise) | **Supported**  |
-| Account / raw-bytes / ECDSA signing | Planned |
+| Raw-bytes signing (Celestia compact blocks, opt-in per chain) | **Supported** |
+| Account / ECDSA signing | Planned |
 | ML-DSA-65 consensus signing (`file` backend, post-quantum) | **Supported** |
 | eth_secp256k1 key types | Planned |
 
@@ -123,6 +124,46 @@ want to sign for.
 |---|---|---|---|
 | `id` | string | yes | The chain-id string (e.g. `cosmoshub-4`). |
 | `state_file` | string | no | Path to the double-sign state file. Defaults to `<home>/state/<id>.json`. Relative paths are resolved against `--home`. |
+| `raw_bytes` | map | no | Opt-in for `SignRawBytes` requests. See [`chains.raw_bytes`](#chainsraw_bytes). Disabled when omitted. |
+
+#### `chains.raw_bytes`
+
+Celestia validators send `SignRawBytes` requests, a celestia-core extension of
+the privval protocol. A Celestia proposer uses it to sign its compact block with
+the consensus key. Without it, a Celestia validator behind kms can vote but
+cannot propose. kms refuses every `SignRawBytes` request unless the chain opts
+in, and then signs only the `unique_id` values listed here. The signed bytes
+start with the `COMET::RAW_BYTES::SIGN` prefix, so a raw-bytes signature cannot
+be replayed as a vote or a proposal. Raw-bytes requests do not change the
+double-sign state.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `enabled` | bool | no | Serve `SignRawBytes` for this chain. Default `false`. |
+| `unique_ids` | list of strings | when `enabled` | The `unique_id` values kms signs. Requests with any other `unique_id` are refused. Each ID must be non-empty and at most 64 bytes. |
+| `max_bytes` | int | no | The largest `raw_bytes` payload kms signs, in bytes. `0` (the default) means no limit. |
+
+The `unique_id` is a label the validator puts on each request to say what the
+bytes are. celestia-core uses these values for compact blocks:
+
+| `unique_id` | Sent by | Payload |
+|---|---|---|
+| `compactBlockDigest` | celestia-app v12 and later | The proposal plus a 32-byte hash of the block's tx metadata. Its size does not grow with the block. |
+| `compactBlock` | celestia-app before v12 | The full compact block sign bytes. Their size grows with the block. |
+
+Example for a Celestia validator on celestia-app v12 or later:
+
+```yaml
+chains:
+  - id: celestia
+    raw_bytes:
+      enabled: true
+      unique_ids: [compactBlockDigest]
+      max_bytes: 4096
+```
+
+To also sign for a validator on an earlier version, add `compactBlock` to
+`unique_ids` and remove `max_bytes`, or set it above the largest compact block.
 
 ### `validators`
 

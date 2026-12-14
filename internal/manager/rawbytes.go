@@ -6,6 +6,7 @@ import (
 
 	"github.com/cometbft/cometbft/types"
 
+	"github.com/cosmos/kms/config"
 	"github.com/cosmos/kms/internal/signer"
 	"github.com/cosmos/kms/internal/wire"
 )
@@ -94,10 +95,30 @@ func signedRawBytesResponse(signature []byte, errDesc string) []byte {
 
 var errRawBytesUnsupported = errors.New("SignRawBytes is not supported by this signer")
 
-// handleSignRawBytes signs req with pv, as celestia-core's
-// DefaultValidationRequestHandler does: the request's chain ID must be the
-// connection's. Failures are answered with a RemoteSignerError and returned.
-func handleSignRawBytes(pv types.PrivValidator, req signRawBytesRequest, chainID string) ([]byte, error) {
+// checkRawBytesPolicy returns an error when the chain's raw_bytes policy
+// refuses req.
+func checkRawBytesPolicy(policy config.RawBytes, req signRawBytesRequest, chainID string) error {
+	switch {
+	case !policy.Enabled:
+		return fmt.Errorf("SignRawBytes is disabled for chain %q (set raw_bytes.enabled)", chainID)
+	case len(req.uniqueID) > config.MaxRawBytesUniqueIDLen:
+		return fmt.Errorf("unique_id is too long: %d bytes, max %d", len(req.uniqueID), config.MaxRawBytesUniqueIDLen)
+	case !policy.Allows(req.uniqueID):
+		return fmt.Errorf("unique_id %q is not allowed (add it to raw_bytes.unique_ids)", req.uniqueID)
+	case policy.MaxBytes > 0 && len(req.rawBytes) > policy.MaxBytes:
+		return fmt.Errorf("raw_bytes is %d bytes, more than max_bytes %d", len(req.rawBytes), policy.MaxBytes)
+	}
+	return nil
+}
+
+// handleSignRawBytes signs req with pv when the chain's raw_bytes policy allows
+// it, as celestia-core's DefaultValidationRequestHandler does: the request's
+// chain ID must be the connection's. Failures are answered with a
+// RemoteSignerError and returned.
+func handleSignRawBytes(pv types.PrivValidator, policy config.RawBytes, req signRawBytesRequest, chainID string) ([]byte, error) {
+	if err := checkRawBytesPolicy(policy, req, chainID); err != nil {
+		return signedRawBytesResponse(nil, "unable to sign raw bytes: "+err.Error()), err
+	}
 	rs, ok := pv.(signer.RawBytesSigner)
 	if !ok {
 		return signedRawBytesResponse(nil, errRawBytesUnsupported.Error()), errRawBytesUnsupported

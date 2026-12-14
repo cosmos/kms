@@ -27,8 +27,32 @@ type Config struct {
 
 // Chain declares a chain and its double-sign state file.
 type Chain struct {
-	ID        string `yaml:"id"`
-	StateFile string `yaml:"state_file"` // optional; defaulted by Validate
+	ID        string   `yaml:"id"`
+	StateFile string   `yaml:"state_file"` // optional; defaulted by Validate
+	RawBytes  RawBytes `yaml:"raw_bytes"`  // optional; disabled when omitted
+}
+
+// MaxRawBytesUniqueIDLen caps the length of a raw-bytes unique_id, in the
+// config and in requests.
+const MaxRawBytesUniqueIDLen = 64
+
+// RawBytes controls SignRawBytes requests (celestia-core's privval extension,
+// used to sign Celestia compact blocks). They are refused unless Enabled is set
+// and the request's unique_id is in UniqueIDs.
+type RawBytes struct {
+	Enabled   bool     `yaml:"enabled"`    // default false
+	UniqueIDs []string `yaml:"unique_ids"` // allowed unique_id values; required when enabled
+	MaxBytes  int      `yaml:"max_bytes"`  // max raw_bytes length; 0 means no limit
+}
+
+// Allows reports whether uniqueID is in UniqueIDs.
+func (r RawBytes) Allows(uniqueID string) bool {
+	for _, id := range r.UniqueIDs {
+		if id == uniqueID {
+			return true
+		}
+	}
+	return false
 }
 
 // Validator declares one outbound connection to a validator's listener.

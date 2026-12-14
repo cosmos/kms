@@ -42,6 +42,9 @@ func (c *Config) Validate(home string) error {
 			return fmt.Errorf("config: duplicate chain id %q", ch.ID)
 		}
 		chainIDs[ch.ID] = i
+		if err := ch.RawBytes.validate(); err != nil {
+			return fmt.Errorf("config: chain %q raw_bytes: %w", ch.ID, err)
+		}
 	}
 
 	// Resolve + ensure writable state files.
@@ -288,6 +291,32 @@ func (c *Config) validateGRPC(home string) error {
 		default:
 			return fmt.Errorf("config: grpc.key[%d] has unsupported backend %q", i, k.Backend)
 		}
+	}
+	return nil
+}
+
+// validate checks a chain's raw_bytes block. A disabled block is not checked.
+func (r RawBytes) validate() error {
+	if !r.Enabled {
+		return nil
+	}
+	if len(r.UniqueIDs) == 0 {
+		return fmt.Errorf("enabled with no unique_ids")
+	}
+	seen := make(map[string]bool, len(r.UniqueIDs))
+	for _, id := range r.UniqueIDs {
+		switch {
+		case id == "":
+			return fmt.Errorf("empty unique_id")
+		case len(id) > MaxRawBytesUniqueIDLen:
+			return fmt.Errorf("unique_id %q is longer than %d bytes", id, MaxRawBytesUniqueIDLen)
+		case seen[id]:
+			return fmt.Errorf("duplicate unique_id %q", id)
+		}
+		seen[id] = true
+	}
+	if r.MaxBytes < 0 {
+		return fmt.Errorf("max_bytes must not be negative")
 	}
 	return nil
 }

@@ -11,6 +11,8 @@ import (
 	"github.com/cometbft/cometbft/privval"
 	privvalproto "github.com/cometbft/cometbft/proto/tendermint/privval"
 	"github.com/cometbft/cometbft/types"
+
+	"github.com/cosmos/kms/config"
 )
 
 const (
@@ -33,6 +35,8 @@ type ValidatorConn struct {
 	Addr        string
 	IdentityKey crypto.PrivKey
 	Signer      types.PrivValidator
+	// RawBytes is the chain's SignRawBytes policy; the zero value refuses all.
+	RawBytes config.RawBytes
 	// Reconnect controls whether the manager re-dials after an established
 	// connection drops. The initial connect always uses backoff regardless.
 	Reconnect bool
@@ -127,14 +131,14 @@ func (m *Manager) handleConnection(conn net.Conn, c ValidatorConn, logger log.Lo
 		}
 	}()
 
-	m.serveConn(conn, c.ChainID, c.Signer, logger)
+	m.serveConn(conn, c.ChainID, c.Signer, c.RawBytes, logger)
 }
 
 // serveConn reads validation requests off conn and answers them with the reused
 // privval.DefaultValidationRequestHandler, until any read/write error (EOF on a
 // graceful restart, or a read-deadline timeout on a silently dead peer) or until
 // stop. Returning signals the caller to redial.
-func (m *Manager) serveConn(conn net.Conn, chainID string, signer types.PrivValidator, logger log.Logger) {
+func (m *Manager) serveConn(conn net.Conn, chainID string, signer types.PrivValidator, rawBytes config.RawBytes, logger log.Logger) {
 	reader := protoio.NewDelimitedReader(conn, maxRemoteSignerMsgSize)
 	writer := protoio.NewDelimitedWriter(conn)
 
@@ -161,7 +165,7 @@ func (m *Manager) serveConn(conn net.Conn, chainID string, signer types.PrivVali
 			return
 		}
 		if isRaw {
-			out, err := handleSignRawBytes(signer, raw, chainID)
+			out, err := handleSignRawBytes(signer, rawBytes, raw, chainID)
 			kv := []any{"unique_id", raw.uniqueID, "bytes", len(raw.rawBytes)}
 			if err != nil {
 				logger.Error("kms: raw bytes request rejected", append(kv, "err", err)...)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"net"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -71,12 +72,21 @@ func decodeSignedRawBytesResponse(t *testing.T, frame []byte) (sig []byte, desc 
 // serve runs serveConn on one end of a pipe and returns the other end.
 func serve(t *testing.T, pv types.PrivValidator) net.Conn {
 	t.Helper()
+	return serveWithPolicy(t, pv, config.RawBytes{
+		Enabled:   true,
+		UniqueIDs: []string{"compactBlock", "compactBlockDigest"},
+	})
+}
+
+// serveWithPolicy is serve with the chain's raw_bytes policy.
+func serveWithPolicy(t *testing.T, pv types.PrivValidator, policy config.RawBytes) net.Conn {
+	t.Helper()
 	ours, theirs := net.Pipe()
 	m := New(log.NewNopLogger(), nil)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		m.serveConn(theirs, testChain, pv, log.NewNopLogger())
+		m.serveConn(theirs, testChain, pv, policy, log.NewNopLogger())
 	}()
 	t.Cleanup(func() {
 		_ = ours.Close()
@@ -154,4 +164,55 @@ func TestServeConnAnswersRawBytesWithAnErrorWhenUnsupported(t *testing.T) {
 		encodeSignRawBytesRequest(testChain, "compactBlock", []byte("block"))))
 	require.Empty(t, sig)
 	require.Contains(t, desc, "not supported")
+}
+
+// requestRawBytes sends one SignRawBytes request for testChain and returns the
+// signature and the error description.
+func requestRawBytes(t *testing.T, conn net.Conn, uniqueID string, raw []byte) ([]byte, string) {
+	t.Helper()
+	return decodeSignedRawBytesResponse(t, exchange(t, conn, encodeSignRawBytesRequest(testChain, uniqueID, raw)))
+}
+
+func TestServeConnRefusesRawBytesWhenDisabled(t *testing.T) {
+	cs, _ := newChainSigner(t)
+	conn := serveWithPolicy(t, cs, config.RawBytes{UniqueIDs: []string{"compactBlock"}})
+
+	sig, desc := requestRawBytes(t, conn, "compactBlock", []byte("block"))
+	require.Empty(t, sig)
+	require.Contains(t, desc, "disabled")
+}
+
+func TestServeConnRawBytesUniqueIDAllowlist(t *testing.T) {
+	cs, pub := newChainSigner(t)
+	conn := serveWithPolicy(t, cs, config.RawBytes{Enabled: true, UniqueIDs: []string{"compactBlockDigest"}})
+
+	// Listed ID: signed.
+	sig, desc := requestRawBytes(t, conn, "compactBlockDigest", []byte("digest"))
+	require.Empty(t, desc)
+	want, err := signer.RawBytesSignBytes(testChain, "compactBlockDigest", []byte("digest"))
+	require.NoError(t, err)
+	require.True(t, pub.VerifySignature(want, sig))
+
+	// Unlisted ID: refused.
+	sig, desc = requestRawBytes(t, conn, "compactBlock", []byte("block"))
+	require.Empty(t, sig)
+	require.Contains(t, desc, "not allowed")
+
+	// Over-long ID: refused before the allowlist lookup.
+	sig, desc = requestRawBytes(t, conn, strings.Repeat("x", config.MaxRawBytesUniqueIDLen+1), []byte("block"))
+	require.Empty(t, sig)
+	require.Contains(t, desc, "too long")
+}
+
+func TestServeConnRawBytesMaxBytes(t *testing.T) {
+	cs, _ := newChainSigner(t)
+	conn := serveWithPolicy(t, cs, config.RawBytes{Enabled: true, UniqueIDs: []string{"compactBlockDigest"}, MaxBytes: 4})
+
+	sig, desc := requestRawBytes(t, conn, "compactBlockDigest", []byte("1234"))
+	require.Empty(t, desc)
+	require.NotEmpty(t, sig)
+
+	sig, desc = requestRawBytes(t, conn, "compactBlockDigest", []byte("12345"))
+	require.Empty(t, sig)
+	require.Contains(t, desc, "max_bytes")
 }
