@@ -42,7 +42,7 @@ func (c *Config) Validate(home string) error {
 			return fmt.Errorf("config: duplicate chain id %q", ch.ID)
 		}
 		chainIDs[ch.ID] = i
-		if err := ch.RawBytes.validate(); err != nil {
+		if err := c.Chains[i].RawBytes.validate(); err != nil {
 			return fmt.Errorf("config: chain %q raw_bytes: %w", ch.ID, err)
 		}
 	}
@@ -295,8 +295,9 @@ func (c *Config) validateGRPC(home string) error {
 	return nil
 }
 
-// validate checks a chain's raw_bytes block. A disabled block is not checked.
-func (r RawBytes) validate() error {
+// validate checks a chain's raw_bytes block and defaults max_bytes. A disabled
+// block is not checked.
+func (r *RawBytes) validate() error {
 	if !r.Enabled {
 		return nil
 	}
@@ -315,8 +316,11 @@ func (r RawBytes) validate() error {
 		}
 		seen[id] = true
 	}
-	if r.MaxBytes < 0 {
-		return fmt.Errorf("max_bytes must not be negative")
+	switch {
+	case r.MaxBytes == 0:
+		r.MaxBytes = DefaultRawBytesMaxBytes
+	case r.MaxBytes < RawBytesNoLimit:
+		return fmt.Errorf("max_bytes must be positive, or -1 for no limit")
 	}
 	return nil
 }

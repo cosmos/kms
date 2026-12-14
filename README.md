@@ -141,14 +141,14 @@ double-sign state.
 |---|---|---|---|
 | `enabled` | bool | no | Serve `SignRawBytes` for this chain. Default `false`. |
 | `unique_ids` | list of strings | when `enabled` | The `unique_id` values kms signs. Requests with any other `unique_id` are refused. Each ID must be non-empty and at most 64 bytes. |
-| `max_bytes` | int | no | The largest `raw_bytes` payload kms signs, in bytes. `0` (the default) means no limit. |
+| `max_bytes` | int | no | The largest `raw_bytes` payload kms signs, in bytes. Default `4096`. Set `-1` for no limit. |
 
 The `unique_id` is a label the validator puts on each request to say what the
 bytes are. celestia-core uses these values for compact blocks:
 
 | `unique_id` | Sent by | Payload |
 |---|---|---|
-| `compactBlockDigest` | celestia-app v12 and later | The proposal plus a 32-byte hash of the block's tx metadata. Its size does not grow with the block. |
+| `compactBlockDigest` | celestia-app v12 and later | The proposal plus a 32-byte hash of the block's tx metadata. Its size does not grow with the block: at most 269 bytes with an Ed25519 key and 3,515 bytes with an ML-DSA-65 key, so the default `max_bytes` fits both. |
 | `compactBlock` | celestia-app before v12 | The full compact block sign bytes. Their size grows with the block. |
 
 Example for a Celestia validator on celestia-app v12 or later:
@@ -159,11 +159,12 @@ chains:
     raw_bytes:
       enabled: true
       unique_ids: [compactBlockDigest]
-      max_bytes: 4096
+      # max_bytes defaults to 4096
 ```
 
 To also sign for a validator on an earlier version, add `compactBlock` to
-`unique_ids` and remove `max_bytes`, or set it above the largest compact block.
+`unique_ids` and set `max_bytes: -1`, because the `compactBlock` payload grows
+with the block.
 
 ### `validators`
 

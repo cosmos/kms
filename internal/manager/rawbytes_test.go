@@ -216,3 +216,14 @@ func TestServeConnRawBytesMaxBytes(t *testing.T) {
 	require.Empty(t, sig)
 	require.Contains(t, desc, "max_bytes")
 }
+
+func TestServeConnRawBytesNoLimit(t *testing.T) {
+	cs, _ := newChainSigner(t)
+	conn := serveWithPolicy(t, cs, config.RawBytes{
+		Enabled: true, UniqueIDs: []string{"compactBlock"}, MaxBytes: config.RawBytesNoLimit,
+	})
+
+	sig, desc := requestRawBytes(t, conn, "compactBlock", make([]byte, 64*1024))
+	require.Empty(t, desc)
+	require.NotEmpty(t, sig)
+}

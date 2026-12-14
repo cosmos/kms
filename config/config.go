@@ -32,6 +32,14 @@ type Chain struct {
 	RawBytes  RawBytes `yaml:"raw_bytes"`  // optional; disabled when omitted
 }
 
+// DefaultRawBytesMaxBytes is the raw_bytes.max_bytes used when it is omitted.
+// The largest valid compactBlockDigest payload is 269 bytes with an Ed25519
+// key and 3515 bytes with an ML-DSA-65 key.
+const DefaultRawBytesMaxBytes = 4096
+
+// RawBytesNoLimit as raw_bytes.max_bytes turns the payload size limit off.
+const RawBytesNoLimit = -1
+
 // MaxRawBytesUniqueIDLen caps the length of a raw-bytes unique_id, in the
 // config and in requests.
 const MaxRawBytesUniqueIDLen = 64
@@ -42,7 +50,7 @@ const MaxRawBytesUniqueIDLen = 64
 type RawBytes struct {
 	Enabled   bool     `yaml:"enabled"`    // default false
 	UniqueIDs []string `yaml:"unique_ids"` // allowed unique_id values; required when enabled
-	MaxBytes  int      `yaml:"max_bytes"`  // max raw_bytes length; 0 means no limit
+	MaxBytes  int      `yaml:"max_bytes"`  // max raw_bytes length; omitted means 4096, -1 means no limit
 }
 
 // Allows reports whether uniqueID is in UniqueIDs.

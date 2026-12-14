@@ -73,8 +73,8 @@ func TestRawBytesConfigRejected(t *testing.T) {
 			block: "    raw_bytes:\n      enabled: true\n      unique_ids: [a, a]\n",
 			want:  "duplicate",
 		},
-		"negative max_bytes": {
-			block: "    raw_bytes:\n      enabled: true\n      unique_ids: [a]\n      max_bytes: -1\n",
+		"max_bytes below -1": {
+			block: "    raw_bytes:\n      enabled: true\n      unique_ids: [a]\n      max_bytes: -2\n",
 			want:  "max_bytes",
 		},
 	} {
@@ -83,6 +83,26 @@ func TestRawBytesConfigRejected(t *testing.T) {
 			require.ErrorContains(t, err, tc.want)
 		})
 	}
+}
+
+func TestRawBytesMaxBytesDefault(t *testing.T) {
+	c, err := loadRawBytes(t, `    raw_bytes:
+      enabled: true
+      unique_ids: [compactBlockDigest]
+`)
+	require.NoError(t, err)
+	require.Equal(t, config.DefaultRawBytesMaxBytes, c.Chains[0].RawBytes.MaxBytes)
+	require.Equal(t, 4096, config.DefaultRawBytesMaxBytes)
+}
+
+func TestRawBytesMaxBytesUnlimited(t *testing.T) {
+	c, err := loadRawBytes(t, `    raw_bytes:
+      enabled: true
+      unique_ids: [compactBlock]
+      max_bytes: -1
+`)
+	require.NoError(t, err)
+	require.Equal(t, config.RawBytesNoLimit, c.Chains[0].RawBytes.MaxBytes)
 }
 
 // The template written by `kms init` documents raw_bytes and stays loadable.
